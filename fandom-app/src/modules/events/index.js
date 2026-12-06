@@ -39,7 +39,9 @@ async function parse(b,creatorId){
       new Intl.DateTimeFormat('es',{timeZone:zone});
     } catch { e.push('Zona horaria inválida'); }
   }
-  return {e,name,date,time,desc,zone,ids:[...ids]};
+  // Puntos que vale participar (solo dinámicas; las votaciones no suman al ranking).
+  let points=1; if(b.points!==undefined&&b.points!==null&&b.points!==''){points=Number(b.points); if(!Number.isInteger(points)||points<0||points>1000) e.push('Los puntos deben ser un número entero de 0 a 1000');}
+  return {e,name,date,time,desc,zone,points,ids:[...ids]};
 }
 const invite=(x,admin,id,kind,name,date,to)=>notify(to,'invite',id,`${admin.display_name} te invita a colaborar en la ${KN[kind]} «${name}» (${fd(date)})`,x);
 const load=async(req,res)=>{ const id=v.id(req.params.id), e=id&&await getEvent(db,id); if(!e){res.status(404).json({error:'No existe'});return null;} return (await decorate([e],req.admin))[0]; };
@@ -64,7 +66,7 @@ exports.register=({app})=>{
     const kind=req.body.kind; if(!(kind in KN)) return res.status(400).json({error:'Tipo inválido'});
     const p=await parse(req.body,req.admin.id); if(p.e.length) return res.status(400).json({error:p.e.join('. ')});
     const id=await db.tx(async t=>{
-      const r=await t.one('INSERT INTO events(kind,name,description,event_date,start_time,created_by,supervisor_id,opening_zone) VALUES($1,$2,$3,$4,$5,$6,$6,$7) RETURNING id',[kind,p.name,p.desc,p.date,p.time,req.admin.id,p.zone]);
+      const r=await t.one('INSERT INTO events(kind,name,description,event_date,start_time,created_by,supervisor_id,opening_zone,points) VALUES($1,$2,$3,$4,$5,$6,$6,$7,$8) RETURNING id',[kind,p.name,p.desc,p.date,p.time,req.admin.id,p.zone,p.points]);
       for(const a of p.ids){ await t.run('INSERT INTO event_collaborators(event_id,admin_id) VALUES($1,$2)',[r.id,a]); await invite(t,req.admin,r.id,kind,p.name,p.date,a); }
       return r.id; });
     res.status(201).json({id});
@@ -75,7 +77,7 @@ exports.register=({app})=>{
     if(!e.can_manage) return res.status(403).json({error:'Sin permiso'});
     const p=await parse(req.body,e.created_by); if(p.e.length) return res.status(400).json({error:p.e.join('. ')});
     await db.tx(async t=>{
-      await t.run('UPDATE events SET name=$1,description=$2,event_date=$3,start_time=$4,opening_zone=$5 WHERE id=$6',[p.name,p.desc,p.date,p.time,p.zone,e.id]);
+      await t.run('UPDATE events SET name=$1,description=$2,event_date=$3,start_time=$4,opening_zone=$5,points=$7 WHERE id=$6',[p.name,p.desc,p.date,p.time,p.zone,e.id,p.points]);
       const old=new Set(e.collaborators.map(c=>c.id)),now=new Set(p.ids);
       for(const a of old) if(!now.has(a)) await t.run('DELETE FROM event_collaborators WHERE event_id=$1 AND admin_id=$2',[e.id,a]);
       for(const a of now) if(!old.has(a)){ await t.run('DELETE FROM admin_participations WHERE event_id=$1 AND admin_id=$2',[e.id,a]); await t.run('INSERT INTO event_collaborators(event_id,admin_id) VALUES($1,$2)',[e.id,a]); await invite(t,req.admin,e.id,e.kind,p.name,p.date,a); }

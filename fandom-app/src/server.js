@@ -11,12 +11,14 @@ app.use((err,req,res,next)=>{
   if(err.code==='23505') return res.status(409).json({error:'Ya existe un registro con esos datos'});
   if(err.code==='23503') return res.status(409).json({error:'No se puede por tener datos relacionados'});
   if(err.code==='23514'||err.code==='22P02'||err.code==='22003') return res.status(400).json({error:'Datos invalidos'});
-  console.error(err); res.status(err.status||500).json({error:err.status<500?'Solicitud invalida':'Error interno'});
+  if(!err.expose) console.error(err); res.status(err.status||500).json({error:err.expose?err.message:err.status<500?'Solicitud invalida':'Error interno'});
 });
 (async()=>{
   await db.migrate();
   const clean=()=>db.run('DELETE FROM sessions WHERE expires_at<now()').catch(e=>console.error('Limpieza de sesiones:',e.message));
   clean(); setInterval(clean,36e5).unref();
   const srv=app.listen(cfg.port,()=>console.log('Servidor en puerto',cfg.port));
-  const stop=()=>srv.close(async()=>{await db.close();process.exit(0);}); process.on('SIGTERM',stop); process.on('SIGINT',stop);
+  // Bot de WhatsApp: si ya habia una sesion guardada, se reconecta solo.
+  const bot=require('./modules/whatsapp/bot'); bot.boot().catch(e=>console.error('Bot de WhatsApp:',e.message));
+  const stop=()=>{bot.stop(); srv.close(async()=>{await db.close();process.exit(0);});}; process.on('SIGTERM',stop); process.on('SIGINT',stop);
 })().catch(e=>{console.error('No se pudo iniciar:',e.message);process.exit(1);});

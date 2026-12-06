@@ -11,6 +11,7 @@
 <link rel="preload" href="/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css">
 <link rel="stylesheet" href="/birthdays.css">
+<link rel="stylesheet" href="/scores.css">
 </head>
 <body>
 <div class="orbs" aria-hidden="true"><i class="o1"></i><i class="o2"></i><i class="o3"></i><i class="b b1"></i><i class="b b2"></i><i class="b b3"></i><i class="b b4"></i><i class="b b5"></i></div>
@@ -85,7 +86,7 @@
   </div>
   <label class="field"><span>País <small>(opcional)</small></span><select class="input" id="m_c"></select></label>
   <label class="field"><span>Bias (opcional)</span><select class="input" id="m_bias"></select></label>
-  <label class="field"><span>Celular / usuario (opcional)</span><input class="input" id="m_phone" type="text" maxlength="80" placeholder="+593 999 123 456 o @usuario"></label>
+  <label class="field"><span>Celular / usuario (opcional)</span><input class="input" id="m_phone" type="text" maxlength="80" placeholder="+593 999 123 456 o @usuario" aria-describedby="m_phone_h"><small class="hint" id="m_phone_h">Con su número o su @usuario de WhatsApp, el bot reconoce sus votos en las encuestas.</small></label>
   <label class="switch" id="m_al"><input type="checkbox" id="m_a"><span class="track"></span>Activo en el grupo</label>
   <p class="form-err" role="alert"></p>
   <footer class="dlg-f"><button type="button" class="btn" data-close>Cancelar</button><button type="submit" class="btn primary">Guardar</button></footer>
@@ -103,6 +104,7 @@
       <label class="field"><span>Minutos (00–59)</span><select class="input" id="event-minute" size="3"></select></label>
     </div>
     <label class="field"><span>Zona horaria de apertura</span><select class="input" id="event-zone"></select></label>
+    <label class="field" id="event-points-field"><span>Puntos por participar <small>(se suman al ranking)</small></span><input class="input" id="event-points" type="number" min="0" max="1000" step="1" inputmode="numeric" required></label>
     <p class="txt">Supervisora: <strong id="e_p"></strong></p>
   </section>
   <section id="event-team" hidden>
@@ -146,6 +148,41 @@
   <footer class="dlg-f"><button class="btn" value="cancel">Cancelar</button><button class="btn" id="c_ok" value="ok"></button></footer>
 </form></dialog>
 
+<!-- Encuesta -->
+<dialog id="poll-dlg" aria-labelledby="poll-title"><form class="dlg wide" id="poll-form" novalidate>
+  <header class="dlg-h"><span class="tile-ic"><svg class="ic"><use href="/icons.svg#i-chart-bar"/></svg></span><h2 id="poll-title"></h2></header>
+  <label class="field"><span>Pregunta</span><textarea class="input" id="poll-q" rows="2" maxlength="255" required></textarea></label>
+  <fieldset class="field opts-field"><legend>Opciones <small>(de 2 a 12)</small></legend>
+    <p class="hint">Marca con <svg class="ic"><use href="/icons.svg#i-check"/></svg> la respuesta correcta si luego quieres que el bot la publique. Es opcional y no da puntos extra.</p>
+    <div id="poll-opts" class="opt-list"></div>
+    <button type="button" class="btn ghost add" id="poll-add"><svg class="ic"><use href="/icons.svg#i-plus"/></svg>Agregar opción</button>
+  </fieldset>
+  <p class="form-err" role="alert"></p>
+  <footer class="dlg-f"><button type="button" class="btn" data-close>Cancelar</button><button type="submit" class="btn" value="draft">Guardar borrador</button><button type="submit" class="btn primary" value="send"><svg class="ic"><use href="/icons.svg#i-send"/></svg>Guardar y enviar</button></footer>
+</form></dialog>
+
+<dialog id="answer-dlg" aria-labelledby="answer-title"><form class="dlg" id="answer-form" novalidate>
+  <header class="dlg-h"><span class="tile-ic"><svg class="ic"><use href="/icons.svg#i-check"/></svg></span><h2 id="answer-title">Publicar respuesta</h2></header>
+  <p class="txt" id="answer-q"></p>
+  <fieldset class="field"><legend>¿Cuál es la respuesta correcta?</legend><div class="checks answers" id="answer-opts"></div></fieldset>
+  <p class="txt">El bot responderá a la encuesta en el grupo con esta opción. No cambia los puntos.</p>
+  <p class="form-err" role="alert"></p>
+  <footer class="dlg-f"><button type="button" class="btn" data-close>Cancelar</button><button type="submit" class="btn primary">Publicar en el grupo</button></footer>
+</form></dialog>
+
+<dialog id="unid-dlg" aria-labelledby="unid-title"><div class="dlg wide">
+  <header class="dlg-h"><span class="tile-ic"><svg class="ic"><use href="/icons.svg#i-user-x"/></svg></span><h2 id="unid-title">Votos sin identificar</h2></header>
+  <p class="txt">Estas cuentas votaron, pero no coinciden con ningún celular ni @usuario registrado. Al vincular una, recibe sus puntos y el bot la reconoce en las próximas encuestas.</p>
+  <div id="unid-list" class="unid-list"></div>
+  <footer class="dlg-f"><button type="button" class="btn" data-close>Cerrar</button></footer>
+</div></dialog>
+
+<dialog id="wa-dlg" aria-labelledby="wa-title"><div class="dlg">
+  <header class="dlg-h"><span class="tile-ic"><svg class="ic"><use href="/icons.svg#i-smartphone"/></svg></span><h2 id="wa-title">Bot de WhatsApp</h2></header>
+  <div id="wa-body" class="wa-body" aria-live="polite"></div>
+  <footer class="dlg-f"><button type="button" class="btn" data-close>Cerrar</button></footer>
+</div></dialog>
+
 <dialog id="event-copy-dialog" aria-labelledby="event-copy-title">
   <div class="dlg">
     <h2 id="event-copy-title">Evento guardado</h2>
@@ -158,5 +195,6 @@
 <script src="/birthdays.js"></script>
 <script src="/birthday-calendar.js"></script>
 <script src="/app.js"></script>
+<script src="/scores.js"></script>
 </body>
 </html>

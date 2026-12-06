@@ -158,6 +158,7 @@ const KIND = {
 const TABS = [
   { id: 'home', label: 'Inicio', ic: 'layout-grid' }, { id: 'members', label: 'Integrantes', ic: 'users' },
   { id: 'dynamic', label: 'Dinámicas', ic: 'party-popper' }, { id: 'voting', label: 'Votaciones', ic: 'vote' },
+  { id: 'polls', label: 'Encuestas', ic: 'chart-bar' }, { id: 'ranking', label: 'Ranking', ic: 'trophy' },
   { id: 'admins', label: 'Administradoras', ic: 'shield-check', su: true },
 ];
 const tabOf = () => {
@@ -166,10 +167,15 @@ const tabOf = () => {
   if (S.view === 'events' || S.view === 'evd') return S.kind;
   return S.view;
 };
+// Si las pestañas con texto no caben en la barra, se muestran solo los iconos (depende del rol y del ancho).
+function fitTabs() { const t = $('.topbar'); t.classList.remove('compact'); if (t.scrollWidth > t.clientWidth + 1) t.classList.add('compact'); }
+new ResizeObserver(() => { if (S.me) fitTabs(); }).observe($('.topbar'));
+document.fonts?.ready.then(() => { if (S.me) fitTabs(); });
 function syncTabs() { $$('.tab').forEach(t => t.dataset.tab === tabOf() ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')); }
 const VIEWS = {
   home: renderHome, members: renderMembers, events: renderEvents, evd: renderEvDetail, admins: renderAdmins,
   birthdayCalendar: renderBirthdayCalendar, birthdayAdministration: renderBirthdayAdministration, personalization: renderPersonalization,
+  polls: el => renderPolls(el), ranking: el => renderRanking(el), // definidas en scores.js
 };
 async function go(view, opts = {}) {
   selStop(); closeNotes(); Object.assign(S, { view }, opts); syncTabs();
@@ -179,6 +185,7 @@ async function go(view, opts = {}) {
   syncTabs(); document.title = ({
     home: 'Inicio', members: 'Integrantes', events: KIND[S.kind].many, evd: 'Detalle', admins: 'Administradoras',
     birthdayCalendar: 'Calendario de cumpleaños', birthdayAdministration: 'Plantillas de cumpleaños', personalization: 'Personalización',
+    polls: 'Encuestas', ranking: 'Ranking',
   })[view] + ' · Panel del fandom';
 }
 function emptyState(ic, title, text, cta) {
@@ -194,8 +201,8 @@ function enter(a, msg) {
   $('#me').title = 'Mi perfil';
   loadOwnProfile(a);
   $('#tabs').replaceChildren(...TABS.filter(t => !t.su || a.role === 'superadmin').map(t =>
-    h('button', { class: 'tab', 'data-tab': t.id, onclick: () => t.id === 'home' ? go('home') : t.id === 'members' ? go('members') : t.id === 'admins' ? go('admins') : go('events', { kind: t.id, hist: false }) }, icon(t.ic), h('span', {}, t.label))));
-  S.intro = true; go('home'); loadNotes(); S.poll = setInterval(loadNotes, 30000);
+    h('button', { class: 'tab', 'data-tab': t.id, 'aria-label': t.label, title: t.label, onclick: () => KIND[t.id] ? go('events', { kind: t.id, hist: false }) : go(t.id) }, icon(t.ic), h('span', {}, t.label))));
+  fitTabs(); S.intro = true; go('home'); loadNotes(); S.poll = setInterval(loadNotes, 30000);
   if (a.must_change_password) $('#pdlg').showModal();
 }
 $('#lform').addEventListener('submit', async e => {
@@ -250,16 +257,20 @@ async function respond(id, ok) {
 /* ═════════ Inicio ═════════ */
 async function renderHome(el) {
   const su = S.me.role === 'superadmin';
-  const [mem, dyn, vot, adm, nt] = await Promise.all([
+  const [mem, dyn, vot, adm, nt, pol, rk] = await Promise.all([
     api('GET', '/api/members'), api('GET', '/api/events?kind=dynamic'), api('GET', '/api/events?kind=voting'),
     su ? api('GET', '/api/admins?manage=1') : null, api('GET', '/api/notifications').catch(() => ({ items: [] })),
+    api('GET', '/api/polls').catch(() => []), api('GET', '/api/ranking?month=' + TODAY().slice(0, 7)).catch(() => ({ rows: [] })),
   ]);
+  const lead = rk.rows[0];
   const pend = nt.items.filter(i => i.can_respond).length;
   const stat = (ic, t) => h('p', { class: 'stat' }, icon(ic), t);
   const tiles = [
     { ic: 'users', t: 'Integrantes', d: 'Registra, edita y organiza a quienes forman el grupo.', s: stat('user-check', `${mem.length} ${plural(mem.length, 'activo', 'activos')}`), go: () => go('members') },
     { ic: 'party-popper', t: 'Dinámicas', d: 'Crea dinámicas y marca quién participó.', s: stat('calendar-days', `${dyn.length} ${plural(dyn.length, 'programada', 'programadas')}`), go: () => go('events', { kind: 'dynamic', hist: false }) },
     { ic: 'vote', t: 'Votaciones', d: 'Registra los votos de cada integrante y cierra resultados.', s: stat('calendar-days', `${vot.length} ${plural(vot.length, 'programada', 'programadas')}`), go: () => go('events', { kind: 'voting', hist: false }) },
+    { ic: 'chart-bar', t: 'Encuestas', d: 'El bot las envía al grupo y suma un punto a quien vota.', s: stat('send', `${pol.length} ${plural(pol.length, 'activa', 'activas')}`), go: () => go('polls') },
+    { ic: 'trophy', t: 'Ranking', d: 'Puntos del mes y del año por encuestas y dinámicas.', s: stat('trophy', lead ? `Lidera ${lead.nickname} con ${lead.total} ${plural(lead.total, 'punto', 'puntos')}` : 'Aún sin puntos este mes'), go: () => go('ranking') },
     su ? { ic: 'shield-check', t: 'Administradoras', d: 'Decide quién puede entrar al panel y con qué rol.', s: stat('badge-check', `${adm.filter(a => a.active).length} ${plural(adm.filter(a => a.active).length, 'cuenta activa', 'cuentas activas')}`), go: () => go('admins') } : null,
   ].filter(Boolean);
   if (S.intro) { el.classList.add('intro'); S.intro = false; }
@@ -357,7 +368,8 @@ function memberSummary(r) {
 async function delMembers(ids, name) {
   const n = ids.length;
   const ok = await ask({ danger: true, ok: 'Eliminar', ic: 'trash-2', title: n === 1 ? `Eliminar a ${name}` : `Eliminar ${n} integrantes`,
-    body: ['Quienes ya participaron en dinámicas o votaciones se dan de baja en lugar de borrarse, para conservar las estadísticas.'] });
+    body: ['También se borran todos sus puntos del ranking y su participación en dinámicas, votaciones y encuestas. Esta acción no se puede deshacer.',
+      'Si solo dejó el grupo y quieres conservar su historial, edítalo y desmarca «Activo en el grupo».'] });
   if (!ok) { if (sel.on) selSync(); return; }
   const r = await api('POST', '/api/members/bulk-delete', { ids: ids.map(Number) });
   await exitCards(ids); selStop(); toast(memberSummary(r)); await M.reload();
@@ -408,11 +420,12 @@ async function renderEvents(el) {
     grid);
   await load();
 }
+const evPoints = e => e.kind === 'dynamic' ? h('span', {}, icon('trophy'), `${e.points} ${plural(e.points, 'punto', 'puntos')} por participar`) : null;
 function eventCard(e) {
   const fin = e.status === 'finished', open = () => { if (!sel.on) go('evd', { evId: e.id }); };
   const c = h('article', { class: 'card link event', tabindex: 0, onclick: open, onkeydown: ev => { if (ev.key === 'Enter' && ev.target === ev.currentTarget) { sel.on ? selToggle(String(e.id)) : open(); } else if (ev.key === ' ' && sel.on && ev.target === ev.currentTarget) { ev.preventDefault(); selToggle(String(e.id)); } } },
     h('div', { class: 'top' }, h('span', { class: 'kind' }, icon(KIND[e.kind].ic)), h('h3', {}, e.name)),
-    h('div', { class: 'meta' }, h('span', {}, icon('calendar'), fdl(e.event_date)), e.start_time ? h('span', {}, icon('clock'), e.start_time) : null),
+    h('div', { class: 'meta' }, h('span', {}, icon('calendar'), fdl(e.event_date)), e.start_time ? h('span', {}, icon('clock'), e.start_time) : null, evPoints(e)),
     people(e), h('div', { class: 'chips' }, e.collaborators.map(chip)),
     fin ? h('div', { class: 'stats' }, h('span', {}, icon('users'), `${e.participants} ${plural(e.participants, 'participante', 'participantes')}`), e.kind === 'voting' ? h('span', {}, icon('vote'), `${e.total_votes} ${plural(e.total_votes, 'voto', 'votos')}`) : null) : null,
     !fin && e.my_status === 'pending' ? h('div', { class: 'badges' }, h('span', { class: 'badge b-warn' }, icon('mail-open'), 'Te invitaron a colaborar')) : null);
@@ -483,6 +496,7 @@ function eventData() {
     kind: S.kind, name: $('#e_n').value.trim(), event_date: $('#e_d').value,
     start_time: $('#event-hour').value + ':' + $('#event-minute').value,
     opening_zone: $('#event-zone').value, description: $('#e_s').value,
+    points: S.kind === 'dynamic' ? $('#event-points').value : undefined,
     collaborators: $$('#e_c input:checked').map(input => Number(input.value)),
   };
 }
@@ -506,6 +520,7 @@ async function openEvForm(e) {
   $('#e_n').value = e?.name || '';
   $('#e_d').value = e?.event_date || TODAY();
   $('#e_s').value = e?.description || '';
+  $('#event-points-field').hidden = S.kind !== 'dynamic'; $('#event-points').value = e?.points ?? 1;
   $('#e_p').textContent = e?.supervisor_name || e?.creator_name || S.me.display_name;
   const device = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const zone = e?.opening_zone || device;
@@ -535,6 +550,7 @@ $('#eform').addEventListener('submit', e => {
   submitting(e.currentTarget, async () => {
     const data = eventData();
     if (!data.name || !data.event_date) throw new Error('Completa el nombre y la fecha de apertura.');
+    if (S.kind === 'dynamic' && (!/^\d{1,4}$/.test(data.points) || Number(data.points) > 1000)) throw new Error('Los puntos deben ser un número entero de 0 a 1000.');
     const message = eventMessage(data);
     if (eventStep < 2) {
       showEventStep(eventStep + 1);
@@ -613,7 +629,7 @@ async function renderEvDetail(el) {
     h('section', { class: 'hero-card glass' },
       h('div', { class: 'top' }, h('span', { class: 'tile-ic' }, icon(k.ic)), h('div', { style: 'min-width:0' }, h('h1', {}, e.name),
         h('div', { class: 'badges', style: 'margin-top:8px' }, fin ? h('span', { class: 'badge b-ok' }, icon('circle-check'), 'Finalizada, solo lectura') : h('span', { class: 'badge b-aqua' }, icon('calendar-days'), 'Programada')))),
-      h('div', { class: 'meta' }, h('span', {}, icon('calendar'), fdl(e.event_date)), e.start_time ? h('span', {}, icon('clock'), 'Abre a las ' + e.start_time) : null),
+      h('div', { class: 'meta' }, h('span', {}, icon('calendar'), fdl(e.event_date)), e.start_time ? h('span', {}, icon('clock'), 'Abre a las ' + e.start_time) : null, evPoints(e)),
       e.description ? h('p', { class: 'desc' }, e.description) : null, people(e), h('div', { class: 'chips' }, e.collaborators.map(chip)), kpis, bar),
     h('div', { class: 'head', style: 'margin-bottom:12px' }, h('h2', {}, 'Integrantes')),
     h('div', { class: 'toolbar glass' }, h('label', { class: 'input-ic grow' }, icon('search'), q), h('span', { class: 'sp' }), on ? selToggleBtn(cfg) : null),
@@ -733,6 +749,7 @@ function applyProfile(profile) {
   Object.assign(S.me, profile);
   $('#me').replaceChildren(profileAvatar(S.me, true), h('span', {}, S.me.display_name));
   $('#app').dataset.palette = profile.profile_palette || 'default';
+  fitTabs();
 }
 
 async function loadOwnProfile(account) {

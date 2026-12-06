@@ -42,12 +42,9 @@ exports.register=({app})=>{
     await db.run('UPDATE members SET nickname=$1,birth_date=$2,country=$3,joined_at=$4,active=$5,bias=CASE WHEN $7 THEN $8::varchar ELSE bias END,birthday_category=CASE WHEN $7 THEN $11::text ELSE birthday_category END,phone=CASE WHEN $9 THEN $10::varchar ELSE phone END WHERE id=$6',[p.nickname,p.birth,p.country,p.joined,req.body.active===false?0:1,id,req.body.bias!==undefined,p.bias && require('../../core/bias').labels[p.bias],req.body.phone!==undefined,p.phone,p.bias]);
     res.json({ok:true});
   }));
-  // Si ya tiene historial de participaciones se da de baja (no se borra) para no dañar las estadisticas.
-  const removeMember=async(x,id)=>{
-    if(!(await x.one('SELECT 1 FROM members WHERE id=$1',[id]))) return null;
-    if(await x.one('SELECT 1 FROM participations WHERE member_id=$1 LIMIT 1',[id])){ await x.run('UPDATE members SET active=0 WHERE id=$1',[id]); return 'deactivated'; }
-    await x.run('DELETE FROM members WHERE id=$1',[id]); return 'deleted';
-  };
+  // Eliminar borra al integrante y todos sus puntajes (participaciones y votos de encuestas caen en cascada).
+  // Para conservar su historial sin que siga activo, se edita y se desmarca «Activo en el grupo».
+  const removeMember=async(x,id)=>(await x.run('DELETE FROM members WHERE id=$1',[id])).rowCount?'deleted':null;
   app.delete('/api/members/:id',requireAuth,ah(async(req,res)=>{
     const id=v.id(req.params.id), r=id&&await db.tx(t=>removeMember(t,id)); if(!r) return res.status(404).json({error:'No existe'});
     res.json({[r]:true});

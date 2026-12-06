@@ -12,6 +12,8 @@ El código está en la carpeta [`fandom-app/`](fandom-app).
 - **Eventos y votaciones**: creación en tres pasos, horarios según el país, invitación a colaboradoras y control de participación.
 - **Notificaciones** de invitaciones y confirmaciones entre administradoras.
 - **Cumpleaños**: tarjetas automáticas personalizadas con código QR de canciones.
+- **Encuestas por WhatsApp**: un bot (Baileys) envía la encuesta al grupo con un botón; al pulsar «Recibir respuestas» reconoce a cada integrante por su celular y le suma 1 punto de participación.
+- **Ranking de puntos**: mensual y anual, por encuestas (automáticas) y dinámicas (con los puntos que decide cada administradora).
 - Selección múltiple para acciones en bloque.
 
 ## Tecnologías
@@ -31,7 +33,7 @@ fandom-app/
 │   ├── server.js       arranque del servidor
 │   ├── core/           configuración, base de datos, migraciones y validación
 │   ├── migrations/     cambios de la base de datos (001_init.sql, 002_…)
-│   └── modules/        auth · members · events · notifications · profiles · birthdays
+│   └── modules/        auth · members · events · notifications · profiles · birthdays · whatsapp · polls · ranking
 ├── public/             interfaz web
 └── scripts/            creación de la primera administradora y datos de prueba
 ```
@@ -40,7 +42,7 @@ Cada módulo registra sus propias rutas `/api/...`, de modo que el frontend se p
 
 ## Ejecutar en local
 
-Requisitos: Node.js 18+ y una base PostgreSQL (por ejemplo, un proyecto gratuito de Supabase).
+Requisitos: Node.js 20+ y una base PostgreSQL (por ejemplo, un proyecto gratuito de Supabase).
 
 ```bash
 cd fandom-app

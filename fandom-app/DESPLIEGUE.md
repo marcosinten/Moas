@@ -31,6 +31,22 @@ El plan gratis de Render se duerme tras 15 minutos sin visitas, y los proyectos 
 2. URL: `https://TU-APP.onrender.com/api/health`, intervalo: el más corto que permita el plan gratis (5 minutos).
 3. Ese endpoint consulta la base, así que **también evita la pausa de Supabase**.
 
+## 5. Bot de WhatsApp (encuestas)
+1. Consigue un número **solo para el bot** (por ejemplo, un chip aparte) con WhatsApp instalado en un teléfono, y agrégalo al grupo.
+2. Entra al panel como superadmin → **Encuestas** → **Conectar**. Aparece un código QR.
+3. En el teléfono del bot: WhatsApp → **Dispositivos vinculados** → **Vincular un dispositivo** → escanea el código.
+4. Cuando diga «Conectado», elige el grupo y pulsa **Guardar grupo**.
+
+La sesión queda guardada en Supabase: si Render se reinicia, el bot se reconecta solo, sin volver a escanear.
+
+**Cambiar el número del bot**: Encuestas → Configurar → **Desconectar**, luego **Conectar** y escanea el QR con el teléfono del número nuevo (que debe estar en el grupo) y vuelve a elegir el grupo. Antes, pulsa **Recibir respuestas** en las encuestas que sigan recibiendo votos: WhatsApp cifra los votos para el número que envió la encuesta, así que el número nuevo no podrá leer los que lleguen después. Los puntos, el ranking y las cuentas vinculadas no cambian.
+
+Importante:
+- Ejecuta **una sola copia** del servidor. Dos servidores con la misma sesión se desconectan entre sí.
+- El bot solo anota votos mientras el servidor está despierto. Por eso el monitor de UptimeRobot (paso 4) también es necesario aquí. Si el servidor se durmió, WhatsApp suele entregar los votos pendientes al reconectar, pero no está garantizado.
+- El bot no es una integración oficial de WhatsApp: usa el mismo sistema que WhatsApp Web. Con pocos mensajes al día el riesgo es bajo, pero WhatsApp podría bloquear el número. Por eso **nunca uses el número de una administradora**.
+- Variable opcional `RANKING_TZ` (por defecto `America/Guayaquil`): zona horaria con la que se decide a qué mes pertenece una encuesta en el ranking.
+
 ## Respaldos (importante)
 El plan gratis de Supabase no incluye copias de seguridad automáticas. De vez en cuando, desde tu computadora (necesita `pg_dump`, viene con PostgreSQL):
 
@@ -40,3 +56,4 @@ El plan gratis de Supabase no incluye copias de seguridad automáticas. De vez e
 - *No arranca en Render*: mira los Logs. "Falta la variable DATABASE_URL" = no la pegaste en el panel.
 - *Error de conexión / ENETUNREACH*: usa la cadena **Session pooler**, no la "Direct connection".
 - *Tras días sin uso la base no responde*: entra al panel de Supabase y pulsa **Resume project**.
+- *El bot aparece desconectado*: mira los Logs (líneas `[whatsapp]`). Si cerraron la sesión desde el teléfono, vuelve a conectarlo desde **Encuestas**.

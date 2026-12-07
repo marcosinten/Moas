@@ -1,7 +1,7 @@
 // Bot de WhatsApp (Baileys): se conecta como "dispositivo vinculado" de un numero propio del grupo.
-// Envia las encuestas, anota los votos que llegan y publica la respuesta correcta.
+// Envia las encuestas, anota los votos que llegan y publica los resultados. Lee el canal y el grupo de avisos (fuentes de «Generar encuesta»).
 // La sesion se guarda en la base (tabla wa_session): un reinicio del servidor no obliga a escanear el QR otra vez.
-const crypto = require('crypto'), db = require('../../core/db');
+const crypto = require('crypto'), db = require('../../core/db'), sources = require('./sources');
 
 let B = null; // modulo baileys (ESM: se carga con import())
 const lib = async () => B || (B = await import('baileys'));
@@ -151,9 +151,12 @@ async function voter(k) {
   return { jid: pn || lid, pn: num, lid, username };
 }
 
-// Guarda el nombre que cada persona muestra en el grupo (ayuda a reconocer los votos sin identificar).
+// Guarda el nombre que cada persona muestra en el grupo (ayuda a reconocer los votos sin identificar)
+// y los textos del canal y del grupo de avisos (fuentes de «Generar encuesta»).
 async function onMessages(messages) {
-  const L = await lib(), gid = await groupJid();
+  const L = await lib(), cfg = await db.one('SELECT group_jid,channel_jid,notices_jid FROM wa_config WHERE id=1') || {};
+  const gid = cfg.group_jid;
+  if (cfg.channel_jid || cfg.notices_jid) sources.fromMessages(messages, cfg, L.jidNormalizedUser).catch(() => {});
   for (const m of messages) {
     if (!gid || m.key?.remoteJid !== gid || m.key.fromMe || !m.pushName) continue;
     for (const j of [m.key.participant, m.key.participantAlt]) {
@@ -175,6 +178,38 @@ async function sendPoll(gid, question, options) {
   const msg = await ready().sendMessage(gid, { poll: { name: question, values: options, selectableCount: 1 } });
   if (!msg?.key?.id) throw new Error('WhatsApp no confirmó el envío');
   return { id: msg.key.id, raw: JSON.stringify({ key: msg.key, message: msg.message }, BufferJSON.replacer) };
+}
+// Imagen (PNG) con pie de foto, opcionalmente citando la encuesta. thumb: miniatura JPEG que WhatsApp muestra mientras descarga.
+async function sendImage(gid, { png, thumb, width, height }, caption, quotedId) {
+  const quoted = await storedMessage(quotedId).catch(() => null);
+  await ready().sendMessage(gid, { image: png, mimetype: 'image/png', caption, jpegThumbnail: thumb, width, height }, quoted ? { quoted } : undefined);
+}
+// Canal de WhatsApp a partir de su enlace (https://whatsapp.com/channel/CODIGO): lo busca y lo sigue.
+async function followChannel(link) {
+  const code = String(link || '').trim().match(/(?:whatsapp\.com\/channel\/|^)([A-Za-z0-9]{10,40})\/?(?:\?.*)?$/)?.[1];
+  if (!code) { const e = new Error('Pega el enlace del canal (empieza con https://whatsapp.com/channel/…)'); e.status = 400; e.expose = true; throw e; }
+  const sock = ready();
+  let meta;
+  try { meta = await sock.newsletterMetadata('invite', code); } catch { meta = null; }
+  if (!meta?.id) { const e = new Error('No se encontró ese canal. Revisa el enlace.'); e.status = 404; e.expose = true; throw e; }
+  try { await sock.newsletterFollow(meta.id); } catch (e) { console.warn('[whatsapp] Seguir canal:', e.message); } // ya lo seguía
+  const name = meta.thread_metadata?.name?.text || meta.name || 'Canal';
+  return { id: meta.id, name: String(name).slice(0, 120) };
+}
+// Pide al canal sus últimas publicaciones y las guarda como fuentes. Devuelve cuántas leyó.
+async function fetchChannel(jid, count = 40) {
+  if (!jid || !st.sock || st.status !== 'open') return 0;
+  const { proto } = await lib();
+  const res = await st.sock.newsletterFetchMessages(jid, count);
+  const items = [];
+  for (const n of sources.channelNodes(res)) {
+    try {
+      const msg = proto.Message.decode(Buffer.from(n.bytes)), text = sources.textOf(msg);
+      if (text) items.push({ chat: jid, kind: 'channel', author: jid, ts: (n.t || Math.floor(Date.now() / 1000)) * 1000, text });
+    } catch {}
+  }
+  await sources.ingest(items);
+  return items.length;
 }
 async function sendText(gid, text, quotedId) {
   const quoted = await storedMessage(quotedId).catch(() => null);
@@ -211,4 +246,4 @@ const status = () => ({ status: st.status, qr: st.qr, me: st.me, error: st.error
 async function boot() { if (await hasSession()) await start(); }
 function stop() { st.wanted = false; clearTimeout(st.timer); try { st.sock?.end(undefined); } catch {} st.sock = null; }
 
-module.exports = { start, boot, stop, logout, status, sendPoll, sendText, groups, groupJid, usernames, onUpdates, voter };
+module.exports = { start, boot, stop, logout, status, sendPoll, sendText, sendImage, followChannel, fetchChannel, groups, groupJid, usernames, onUpdates, voter };

@@ -13,6 +13,8 @@ El código está en la carpeta [`fandom-app/`](fandom-app).
 - **Notificaciones** de invitaciones y confirmaciones entre administradoras.
 - **Cumpleaños**: tarjetas automáticas personalizadas con código QR de canciones.
 - **Encuestas por WhatsApp**: un bot (Baileys) envía la encuesta al grupo con un botón; al pulsar «Recibir respuestas» reconoce a cada integrante por su celular y le suma 1 punto de participación.
+- **Generar encuesta con IA (gratis)**: Gemini propone encuestas de dato a partir de las traducciones y avisos del canal y del grupo de avisos, o de opinión a partir de lo que comenta el fandom en internet (Tavily). La administradora la revisa antes de enviarla.
+- **Imagen de resultados**: el bot publica en el grupo una imagen pastel con los porcentajes, dibujada en el servidor (SVG → PNG con resvg, tipografía Fredoka y emojis Twemoji).
 - **Ranking de puntos**: mensual y anual, por encuestas (automáticas) y dinámicas (con los puntos que decide cada administradora).
 - Selección múltiple para acciones en bloque.
 
@@ -24,6 +26,7 @@ El código está en la carpeta [`fandom-app/`](fandom-app).
 | Base de datos | PostgreSQL (Supabase) con migraciones SQL versionadas |
 | Frontend | HTML · CSS · JavaScript sin frameworks |
 | Despliegue | Render (Blueprint con `render.yaml`) |
+| IA y búsqueda | Gemini (`@google/genai`) · Tavily (planes gratuitos) |
 
 ## Arquitectura
 

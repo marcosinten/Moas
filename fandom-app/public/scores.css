@@ -91,3 +91,93 @@
   .dlg-f{flex-wrap:wrap}
 }
 @media (prefers-reduced-motion:reduce){.live::after{animation:none}}
+
+/* ───────── Generar encuesta ───────── */
+.actions.center{justify-content:center}
+.txt.small,.small{font-size:.84rem}
+/* Tipo: Dato / Opinión (tarjetas de radio) */
+.gen-kinds{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.gen-kind{position:relative;display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:16px;border:1px solid var(--line);background:rgba(10,3,20,.26);cursor:pointer;
+  transition:border-color .16s,background-color .16s}
+.gen-kind input{position:absolute;opacity:0;width:1px;height:1px}
+.gen-kind strong{display:block;color:var(--ink);font:650 1rem/1.2 var(--f-display)}
+.gen-kind small{display:block;margin-top:3px;font-weight:400;color:var(--ink-3);line-height:1.35}
+.gk-ic{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:11px;background:var(--fill);border:1px solid var(--line);color:var(--ink-3);transition:color .16s,background-color .16s}
+.gen-kind:has(input:checked){border-color:rgba(255,92,157,.6);background:rgba(255,92,157,.12)}
+.gen-kind:has(input:checked) .gk-ic{color:var(--rose);background:rgba(255,92,157,.16);border-color:rgba(255,92,157,.4)}
+.gen-kind:has(input:focus-visible){outline:2px solid var(--aqua);outline-offset:2px}
+/* Lista de opciones con radio (publicaciones, respuesta correcta) */
+.pick-list{display:grid;gap:8px;max-height:min(40dvh,330px);overflow:auto;padding:2px}
+.radio-card{position:relative;display:flex;gap:12px;align-items:flex-start;padding:11px 14px 11px 40px;border-radius:14px;border:1px solid var(--line);background:rgba(10,3,20,.26);cursor:pointer;
+  font-weight:400;color:var(--ink-2);transition:border-color .16s,background-color .16s}
+.radio-card input{position:absolute;opacity:0;width:1px;height:1px}
+.radio-card::before{content:"";box-sizing:border-box;position:absolute;left:14px;top:14px;width:16px;height:16px;border-radius:50%;border:2px solid var(--line-hi);transition:border-color .16s,border-width .16s}
+.radio-card:has(input:checked){border-color:rgba(255,92,157,.6);background:rgba(255,92,157,.1);color:var(--ink)}
+.radio-card:has(input:checked)::before{border-color:var(--rose);border-width:5px}
+.radio-card:has(input:focus-visible){outline:2px solid var(--aqua);outline-offset:2px}
+.pk-body{display:grid;gap:4px;min-width:0}
+.pk-body strong{color:var(--ink);font-weight:650}
+.pk-body small{color:var(--ink-3);font-size:.8rem}
+.pk-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:.8rem;color:var(--ink-3)}
+.pk-top .badge{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.pk-top .used{color:var(--warn)}
+.pk-text{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line;font-size:.86rem;line-height:1.4;overflow-wrap:anywhere}
+/* Botón ocupado */
+.spin{width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+form[aria-busy] .gen-kinds,form[aria-busy] .pick-list{opacity:.6;pointer-events:none}
+
+/* Origen de la encuesta (en el formulario) */
+.gen-src{display:grid;gap:10px;padding:14px;border-radius:16px;border:1px solid rgba(143,123,255,.4);background:rgba(143,123,255,.1)}
+.gs-head{display:flex;align-items:center;gap:8px;color:var(--ink)}
+.gs-head .ic{color:var(--violet)}
+.gs-post summary{cursor:pointer;color:var(--ink-2);font-size:.86rem;font-weight:600}
+.gs-post p{margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(10,3,20,.3);white-space:pre-line;font-size:.86rem;line-height:1.45;max-height:220px;overflow:auto;overflow-wrap:anywhere}
+.gen-src .sum-line{font-size:.86rem}
+.gen-src q{color:var(--ink);font-style:italic}
+.gs-links{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.gs-links a{display:inline-flex;align-items:flex-start;gap:6px;color:var(--aqua);font-size:.86rem;text-decoration:none;overflow-wrap:anywhere}
+.gs-links a:hover span{text-decoration:underline}
+.gs-links .ic{flex:none;margin-top:3px;width:.95em;height:.95em}
+
+/* Publicar resultados: vista previa + elección de la respuesta */
+.results-dlg{width:min(860px,calc(100vw - 24px))}
+.results-body{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:18px;align-items:start}
+.results-fig{margin:0;border-radius:16px;overflow:hidden;background:#fdeff4;border:1px solid var(--line);aspect-ratio:4/5}
+.results-fig img{display:block;width:100%;height:100%;object-fit:contain;transition:opacity .2s var(--ease-out)}
+.results-fig img.loading{opacity:.45}
+.results-side{display:grid;gap:12px;min-width:0}
+.results-side .pick-list{max-height:min(42dvh,360px)}
+.results-side .radio-card{padding-top:9px;padding-bottom:9px}
+.results-side .radio-card::before{top:12px}
+
+/* Bot: fuentes de «Generar encuesta» */
+.src-cfg{display:grid;gap:12px;padding-top:14px;border-top:1px solid var(--line)}
+.src-cfg h3{display:flex;align-items:center;gap:8px}
+.src-cfg h3 .ic{color:var(--violet)}
+.src-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.src-row .input{flex:1 1 200px;width:auto}
+.src-name{display:inline-flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.src-name .ic{flex:none;color:var(--aqua)}
+.src-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:10px;align-items:end}
+.ai-keys{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:.84rem;color:var(--ink-3)}
+.ai-keys li{display:flex;align-items:flex-start;gap:8px}
+.ai-keys .ic{flex:none;margin-top:3px}
+.ai-keys .ok{color:var(--ink-2)}
+.ai-keys .ok .ic{color:var(--ok)}
+.ai-keys .warn{color:var(--warn)}
+
+@media (max-width:640px){
+  .gen-kinds{grid-template-columns:1fr}
+  .gen-kind{padding:12px}
+  #gen-posts,.results-side .pick-list{max-height:none;overflow:visible}
+  .results-body{grid-template-columns:1fr}
+  .results-fig{max-height:46dvh;justify-self:center;width:min(100%,300px)}
+  .src-two{grid-template-columns:1fr}
+  .polls-bar .seg{flex:1 1 100%}
+  .polls-bar .seg button{flex:1;justify-content:center}
+  .polls-bar .sp{display:none}
+  .polls-bar>.btn{flex:1 1 auto}
+}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:1.6s}.results-fig img{transition:none}}
+

@@ -31,8 +31,9 @@ async function renderPolls(el) {
     flip(grid, () => grid.replaceChildren(...cards));
     if (!cards.length) grid.replaceChildren(h('div', { style: 'grid-column:1/-1' }, P.hist
       ? emptyState('history', 'Todavía no hay historial', 'Aquí quedan las encuestas cuyas respuestas ya recibiste.')
-      : emptyState('chart-bar', 'No hay encuestas pendientes', 'Prepara la pregunta y sus opciones. Cuando quieras, el bot la envía al grupo.',
-        h('button', { class: 'btn primary', onclick: () => openPoll() }, icon('plus'), 'Nueva encuesta'))));
+      : emptyState('chart-bar', 'No hay encuestas pendientes', 'Escríbela tú o deja que la IA la proponga. Cuando quieras, el bot la envía al grupo.',
+        h('div', { class: 'actions center' }, h('button', { class: 'btn', onclick: openGenerate }, icon('sparkles'), 'Generar encuesta'),
+          h('button', { class: 'btn primary', onclick: () => openPoll() }, icon('plus'), 'Nueva encuesta')))));
   }
   P.reload = () => S.view === 'polls' ? load().catch(x => toast(x.message, 'err')) : null;
   const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Ver' },
@@ -41,7 +42,8 @@ async function renderPolls(el) {
   put(el,
     h('div', { class: 'head' }, h('div', { class: 'titlebox' }, h('span', { class: 'tile-ic' }, icon('chart-bar')), h('h1', {}, 'Encuestas', count))),
     botBox,
-    h('div', { class: 'toolbar glass' }, seg, h('span', { class: 'sp' }), unidBtn,
+    h('div', { class: 'toolbar glass polls-bar' }, seg, h('span', { class: 'sp' }), unidBtn,
+      h('button', { class: 'btn', onclick: openGenerate }, icon('sparkles'), 'Generar encuesta'),
       h('button', { class: 'btn primary', onclick: () => openPoll() }, icon('plus'), 'Nueva encuesta')),
     grid);
   await load();
@@ -69,15 +71,16 @@ function pollCard(p) {
     h('button', { class: 'btn primary', onclick: busy(() => sendPoll(p)) }, icon('send'), 'Enviar al grupo'),
   ] : p.status === 'sent' ? [
     h('button', { class: 'btn primary', onclick: busy(() => receivePoll(p)) }, icon('inbox'), 'Recibir respuestas'),
-    h('button', { class: 'btn', onclick: () => openAnswer(p) }, icon('check'), 'Publicar respuesta'),
-  ] : p.answer_sent_at ? [] : [h('button', { class: 'btn', onclick: () => openAnswer(p) }, icon('check'), 'Publicar respuesta')];
+  ] : p.results_sent_at ? [] : [h('button', { class: 'btn primary', onclick: () => openResults(p) }, icon('image'), 'Publicar resultados')];
+  if (p.source) meta.push(h('span', { title: srcLabel(p.source, true) }, icon('sparkles'), srcLabel(p.source)));
   const c = h('article', { class: 'card poll' },
     h('div', { class: 'top' }, h('span', { class: 'kind' }, icon('chart-bar')), h('h3', {}, p.question),
       p.can_delete ? h('div', { class: 'card-actions' }, h('button', { class: 'icon-btn danger', 'aria-label': 'Eliminar encuesta', title: 'Eliminar', onclick: () => delPoll(p) }, icon('trash-2'))) : null),
     h('ol', { class: 'opts' }, p.options.map((o, i) => h('li', { class: i === p.correct_option ? 'is-correct' : null },
       h('span', {}, o), i === p.correct_option ? h('span', { class: 'tag' }, icon('check'), 'Correcta') : null))),
     h('div', { class: 'badges' }, h('span', { class: 'badge ' + tone }, icon(ic), label),
-      p.answer_sent_at ? h('span', { class: 'badge' }, icon('check-check'), 'Respuesta publicada') : null,
+      p.results_sent_at ? h('span', { class: 'badge' }, icon('check-check'), 'Resultados publicados')
+        : p.answer_sent_at ? h('span', { class: 'badge' }, icon('check-check'), 'Respuesta publicada') : null,
       p.unidentified ? h('button', { class: 'badge b-warn as-btn', onclick: openUnidentified }, icon('user-x'), `${p.unidentified} sin identificar`) : null),
     h('div', { class: 'meta' }, meta),
     acts.length ? h('div', { class: 'actions' }, acts) : null);
@@ -108,6 +111,7 @@ async function receivePoll(p) {
   toast(`Respuestas recibidas: ${pts(r.members)} ${plural(r.members, 'asignado', 'asignados')}`);
   if (r.unidentified) toast(`${r.unidentified} ${plural(r.unidentified, 'voto quedó', 'votos quedaron')} sin identificar`, 'info');
   P.reload();
+  openResults({ ...p, status: 'closed' }); // siguiente paso natural: publicar la imagen de resultados
 }
 
 async function delPoll(p) {
@@ -119,13 +123,17 @@ async function delPoll(p) {
 }
 
 /* Formulario: pregunta + opciones (2 a 12) + respuesta correcta opcional */
-const PF = { poll: null, correct: null };
-function openPoll(p) {
-  PF.poll = p || null; PF.correct = p ? p.correct_option : null;
-  $('#poll-title').textContent = p ? 'Editar encuesta' : 'Nueva encuesta';
-  $('#poll-q').value = p?.question || '';
+const PF = { poll: null, correct: null, source: undefined };
+// gen: encuesta propuesta por «Generar encuesta» (se abre como borrador nuevo para revisarla).
+function openPoll(p, gen) {
+  const d = gen || p;
+  PF.poll = p || null; PF.correct = d ? d.correct_option ?? null : null;
+  PF.source = gen ? gen.source : undefined; // al editar no se reenvía: el servidor conserva la que tenía
+  $('#poll-title').textContent = p ? 'Editar encuesta' : gen ? 'Revisa la encuesta generada' : 'Nueva encuesta';
+  $('#poll-q').value = d?.question || '';
+  drawSource($('#poll-src'), gen || (p?.source ? { source: p.source } : null));
   const box = $('#poll-opts'); box.replaceChildren();
-  for (const o of (p?.options || ['', ''])) addPollOption(o);
+  for (const o of (d?.options || ['', ''])) addPollOption(o);
   errOf($('#poll-form')).textContent = '';
   $('#poll-dlg').showModal(); $('#poll-q').focus();
 }
@@ -159,6 +167,7 @@ $('#poll-form').addEventListener('submit', async e => {
   err.textContent = ''; btns.forEach(b => b.disabled = true);
   try {
     const body = { question: $('#poll-q').value, options: $$('#poll-opts input').map(i => i.value), correct_option: PF.correct };
+    if (PF.source !== undefined) body.source = PF.source;
     let id = PF.poll?.id;
     if (id) await api('PATCH', '/api/polls/' + id, body); else id = (await api('POST', '/api/polls', body)).id;
     $('#poll-dlg').close();
@@ -170,20 +179,110 @@ $('#poll-form').addEventListener('submit', async e => {
   } catch (x) { err.textContent = x.message; } finally { btns.forEach(b => b.disabled = false); }
 });
 
-/* Publicar la respuesta correcta en el grupo */
-let answering = null;
-function openAnswer(p) {
-  answering = p;
-  $('#answer-q').textContent = p.question;
-  $('#answer-opts').replaceChildren(...p.options.map((o, i) => h('label', { class: 'chk' },
-    h('input', { type: 'radio', name: 'answer', value: i, checked: i === p.correct_option }), o)));
-  errOf($('#answer-form')).textContent = '';
-  $('#answer-dlg').showModal();
+/* De dónde salió una encuesta generada */
+function srcLabel(src, long) {
+  const ch = src.kind === 'channel';
+  if (src.type === 'post') return long ? `Generada con IA a partir de una publicación ${ch ? 'del canal' : 'del grupo de avisos'}` : `IA · ${ch ? 'canal' : 'avisos'}`;
+  if (src.type === 'web') return long ? `Generada con IA a partir de ${src.links.length} ${plural(src.links.length, 'página', 'páginas')} de internet` : 'IA · internet';
+  return long ? 'Generada con IA, sin fuentes' : 'IA';
 }
-$('#answer-form').addEventListener('submit', e => { e.preventDefault(); submitting(e.currentTarget, async () => {
-  const c = $('#answer-opts input:checked'); if (!c) throw new Error('Elige la respuesta correcta.');
-  await api('POST', `/api/polls/${answering.id}/answer`, { correct_option: Number(c.value) });
-  $('#answer-dlg').close(); toast('Respuesta publicada en el grupo'); P.reload();
+function drawSource(box, g) {
+  const src = g?.source;
+  box.hidden = !src;
+  if (!src) return box.replaceChildren();
+  const line = (ic, tone, ...kids) => h('p', { class: 'sum-line' + (tone ? ' ' + tone : '') }, icon(ic), h('span', {}, kids));
+  const parts = [h('p', { class: 'gs-head' }, icon('sparkles'), h('strong', {}, srcLabel(src, true)))];
+  if (src.type === 'post') {
+    parts.push(h('details', { class: 'gs-post' }, h('summary', {}, `Ver la publicación · ${fdt(src.posted_at)}`), h('p', {}, src.excerpt + (src.excerpt.length >= 600 ? '…' : ''))));
+    if (g.evidence !== undefined) parts.push(g.evidence_ok
+      ? line('quote', 'ok', 'La respuesta aparece en la publicación: ', h('q', {}, g.evidence))
+      : line('triangle-alert', 'warn', 'No encontré la frase exacta que demuestra la respuesta. Lee la publicación y comprueba cuál es la correcta.'));
+  }
+  if (src.type === 'web') parts.push(h('ul', { class: 'gs-links' }, src.links.map(l => h('li', {},
+    h('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external-link'), h('span', {}, l.title))))));
+  if (g.warning) parts.push(line('triangle-alert', 'warn', g.warning));
+  if (g.evidence !== undefined || g.warning !== undefined) parts.push(h('p', { class: 'hint' }, 'La IA puede equivocarse: revisa la pregunta y las opciones antes de enviarla.'));
+  box.replaceChildren(...parts);
+}
+
+/* «Generar encuesta»: la IA propone; se abre en el formulario para revisarla */
+const G = { data: null, post: '', run: 0 };
+async function openGenerate() {
+  const d = $('#gen-dlg'), f = $('#gen-form');
+  errOf(f).textContent = ''; G.post = ''; G.data = null;
+  $('#gen-posts').replaceChildren(h('p', { class: 'txt small' }, 'Cargando publicaciones…'));
+  $('#gen-note').textContent = ''; $('#gen-go').disabled = true;
+  d.showModal();
+  try { G.data = await api('GET', '/api/generate/posts'); } catch (x) { errOf(f).textContent = x.message; return; }
+  drawGen();
+}
+function drawGen() {
+  const g = G.data; if (!g) return;
+  const kind = $('#gen-form input[name=kind]:checked').value, fact = kind === 'fact';
+  $('#gen-posts-field').hidden = !fact;
+  $('#gen-topic').placeholder = fact ? 'Ej.: gira, comida, Taehyun' : 'Ej.: animales, colores de Love Language';
+  const where = [g.channel, g.notices].filter(Boolean).map(n => `«${n}»`).join(' y ');
+  const list = $('#gen-posts');
+  if (!where) list.replaceChildren(h('p', { class: 'sum-line warn' }, icon('triangle-alert'), h('span', {}, 'Falta elegir el canal o el grupo de avisos. Lo hace la superadmin en «Bot de WhatsApp».')));
+  else if (!g.posts.length) list.replaceChildren(h('p', { class: 'txt small' }, `Todavía no hay textos largos (de ${g.min_chars} caracteres o más) en ${where}. Aparecen aquí solos cuando se publican.`));
+  else {
+    const radio = (value, kids) => h('label', { class: 'radio-card' }, h('input', { type: 'radio', name: 'post', value, checked: String(G.post) === String(value), onchange: () => { G.post = value; } }), kids);
+    list.replaceChildren(
+      radio('', h('span', { class: 'pk-body' }, h('strong', {}, 'La más reciente sin usar'), h('small', {}, 'El bot elige la publicación nueva que todavía no dio ninguna encuesta.'))),
+      ...g.posts.map(p => radio(p.id, h('span', { class: 'pk-body' },
+        h('span', { class: 'pk-top' }, h('span', { class: 'badge ' + (p.kind === 'channel' ? 'b-aqua' : 'b-rose') }, icon(p.kind === 'channel' ? 'radio' : 'megaphone'), p.kind === 'channel' ? g.channel || 'Canal' : g.notices || 'Avisos'),
+          h('span', {}, fdt(p.posted_at)), p.used ? h('span', { class: 'used' }, `ya usada ${p.used === 1 ? 'una vez' : p.used + ' veces'}`) : null),
+        h('span', { class: 'pk-text' }, p.excerpt.replace(/\n{2,}/g, '\n'))))));
+  }
+  const note = !g.ai.gemini ? 'Falta la clave de Gemini (GEMINI_API_KEY) en Render: pide a quien administra el servidor que la agregue.'
+    : !g.left ? `Hoy ya se usaron las ${g.daily} generaciones del día. Mañana se puede de nuevo.`
+    : `Quedan ${g.left} de ${g.daily} generaciones hoy.` + (!fact && !g.ai.tavily ? ' La búsqueda en internet no está configurada: la IA usará lo que ya sabe del fandom.' : '');
+  $('#gen-note').textContent = note;
+  $('#gen-go').disabled = !g.ai.gemini || !g.left || (fact && !g.posts.length);
+}
+$$('#gen-form input[name=kind]').forEach(r => r.addEventListener('change', drawGen));
+$('#gen-dlg').addEventListener('close', () => { G.run++; setGenBusy(false); });
+function setGenBusy(on) {
+  const b = $('#gen-go'), f = $('#gen-form');
+  f.toggleAttribute('aria-busy', on); $$('input', f).forEach(i => i.disabled = on);
+  b.replaceChildren(on ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : icon('sparkles'), on ? 'Generando…' : 'Generar');
+  if (on) b.disabled = true;
+}
+$('#gen-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.currentTarget, err = errOf(f), kind = $('input[name=kind]:checked', f).value, run = ++G.run;
+  const body = { kind, topic: $('#gen-topic').value.trim() || undefined, post_id: kind === 'fact' && G.post !== '' ? Number(G.post) : undefined };
+  err.textContent = ''; setGenBusy(true);
+  $('#gen-note').textContent = kind === 'fact' ? 'Leyendo la publicación y escribiendo la pregunta… (unos segundos)' : 'Buscando lo que comenta el fandom y escribiendo la encuesta… (unos segundos)';
+  try {
+    const r = await api('POST', '/api/generate', body);
+    if (run !== G.run) return; // se cerró la ventana mientras tanto
+    $('#gen-dlg').close(); openPoll(null, r);
+  } catch (x) { if (run === G.run) { err.textContent = x.message; setGenBusy(false); drawGen(); } }
+});
+
+/* «Publicar resultados»: imagen con los porcentajes; el bot la envía al grupo */
+let showing = null;
+function openResults(p) {
+  showing = p;
+  $('#results-q').textContent = p.question;
+  const cur = Number.isInteger(p.correct_option) ? String(p.correct_option) : 'none';
+  const img = $('#results-img') || $('#results-fig').appendChild(h('img', { id: 'results-img', alt: 'Vista previa de la imagen de resultados', width: 1080, height: 1350 }));
+  const preview = v => { img.classList.add('loading'); img.src = `/api/polls/${p.id}/results.png?correct=${v}&v=${Date.now()}`; };
+  img.onload = () => img.classList.remove('loading');
+  img.onerror = () => { img.classList.remove('loading'); errOf($('#results-form')).textContent = 'No se pudo dibujar la vista previa.'; };
+  const opt = (value, kids) => h('label', { class: 'radio-card' }, h('input', { type: 'radio', name: 'correct', value, checked: value === cur, onchange: () => preview(value) }), h('span', { class: 'pk-body' }, kids));
+  $('#results-opts').replaceChildren(
+    opt('none', [h('strong', {}, 'Ninguna: es de opinión'), h('small', {}, 'Se destaca lo que eligió la comunidad.')]),
+    ...p.options.map((o, i) => opt(String(i), h('span', {}, o))));
+  errOf($('#results-form')).textContent = '';
+  preview(cur);
+  $('#results-dlg').showModal(); $('#results-opts input:checked')?.focus();
+}
+$('#results-form').addEventListener('submit', e => { e.preventDefault(); submitting(e.currentTarget, async () => {
+  const v = $('#results-opts input:checked')?.value ?? 'none';
+  await api('POST', `/api/polls/${showing.id}/results`, { correct_option: v === 'none' ? null : Number(v) });
+  $('#results-dlg').close(); toast('Resultados publicados en el grupo'); P.reload();
 }); });
 
 /* Votos sin identificar: se vinculan a un integrante (y se recuerda) o se descartan */
@@ -222,14 +321,14 @@ async function openBot() {
   const d = $('#wa-dlg'), body = $('#wa-body');
   let last = '', groups = null;
   const draw = async () => {
-    let wa; try { wa = await api('GET', '/api/whatsapp/status'); } catch (x) { body.replaceChildren(h('p', { class: 'form-err' }, x.message)); return; }
-    const key = wa.status + (wa.qr || '') + (wa.group?.id || '') + (wa.error || '');
+    let wa; try { wa = await api('GET', '/api/whatsapp/status'); } catch (x) { fill(body, h('p', { class: 'form-err' }, x.message)); return; }
+    const key = wa.status + (wa.qr || '') + (wa.group?.id || '') + (wa.error || '') + (wa.channel?.id || '') + (wa.notices?.id || '');
     if (key === last || !d.open) return; last = key;
     if (wa.status === 'open') {
       if (!groups) { try { groups = await api('GET', '/api/whatsapp/groups'); } catch (x) { groups = []; wa.error = 'No se pudo leer la lista de grupos: ' + x.message; } }
       const sel = h('select', { class: 'input', 'aria-label': 'Grupo' }, new Option('Elige el grupo…', ''), ...groups.map(g => new Option(`${g.name} (${g.size})`, g.id)));
       sel.value = wa.group?.id || '';
-      body.replaceChildren(
+      fill(body, 
         wa.error ? h('p', { class: 'form-err' }, wa.error) : null,
         h('p', { class: 'bot-state ok' }, h('span', { class: 'live', 'aria-hidden': 'true' }), `Conectado como +${wa.me?.number || '…'}${wa.me?.name ? ` (${wa.me.name})` : ''}`),
         h('label', { class: 'field' }, h('span', {}, 'Grupo donde se envían las encuestas'), sel),
@@ -245,27 +344,67 @@ async function openBot() {
               open ? h('p', { class: 'sum-line warn' }, icon('triangle-alert'), `Hay ${open} ${plural(open, 'encuesta recibiendo votos', 'encuestas recibiendo votos')}. Pulsa «Recibir respuestas» antes de cambiar de número: los votos que lleguen después no se podrán leer.`) : null,
               'Los puntos, el ranking y las cuentas vinculadas no cambian.'].filter(Boolean) })) return;
             try { await api('POST', '/api/whatsapp/logout'); P.reload(); } catch (x) { body.prepend(h('p', { class: 'form-err' }, x.message)); return; }
-            groups = null; last = ''; draw(); } }, 'Desconectar')));
+            groups = null; last = ''; draw(); } }, 'Desconectar')),
+        sourcesConfig(wa, groups, () => { last = ''; draw(); }));
     } else if (wa.status === 'qr') {
-      body.replaceChildren(
+      fill(body, 
         h('ol', { class: 'qr-steps' }, h('li', {}, 'En el teléfono del bot abre WhatsApp.'), h('li', {}, 'Entra en Dispositivos vinculados › Vincular un dispositivo.'), h('li', {}, 'Escanea este código.')),
         h('img', { class: 'qr', src: wa.qr, alt: 'Código QR para vincular el bot', width: 240, height: 240 }),
         h('p', { class: 'txt' }, 'El código cambia cada pocos segundos; esta ventana lo actualiza sola.'));
     } else if (wa.status === 'off') {
-      body.replaceChildren(
+      fill(body, 
         wa.error ? h('p', { class: 'form-err' }, wa.error) : null,
         h('p', { class: 'txt' }, 'Usa un número exclusivo para el bot (por ejemplo, un chip aparte), no el de una administradora. Ese número debe estar dentro del grupo.'),
         h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: async ev => { const b = ev.currentTarget; b.disabled = true;
           try { await api('POST', '/api/whatsapp/connect'); last = ''; draw(); } catch (x) { body.prepend(h('p', { class: 'form-err' }, x.message)); b.disabled = false; } } }, icon('smartphone'), 'Conectar')));
-    } else body.replaceChildren(h('p', { class: 'bot-state' }, h('span', { class: 'live wait', 'aria-hidden': 'true' }), 'Conectando con WhatsApp…'));
+    } else fill(body, h('p', { class: 'bot-state' }, h('span', { class: 'live wait', 'aria-hidden': 'true' }), 'Conectando con WhatsApp…'));
   };
   clearInterval(botTimer);
   if (!d.open) d.showModal();
-  body.replaceChildren(h('p', { class: 'bot-state' }, 'Cargando…'));
+  fill(body, h('p', { class: 'bot-state' }, 'Cargando…'));
   await draw();
   botTimer = setInterval(() => d.open ? draw() : clearInterval(botTimer), 2500);
 }
 $('#wa-dlg').addEventListener('close', () => { clearInterval(botTimer); P.reload?.(); });
+
+/* Fuentes de «Generar encuesta»: canal, grupo de avisos, largo mínimo y firma de la imagen */
+function sourcesConfig(wa, groups, redraw) {
+  const msg = h('p', { class: 'form-err', role: 'alert' });
+  // Botón que guarda y confirma en el propio botón (los avisos flotantes quedan detrás de la ventana).
+  const saver = (ic, label, fn) => h('button', { type: 'button', class: 'btn', onclick: async ev => {
+    const b = ev.currentTarget; b.disabled = true; msg.textContent = '';
+    try { const done = await fn(); if (done !== false) b.replaceChildren(icon('circle-check'), 'Guardado'); }
+    catch (x) { msg.textContent = x.message; b.replaceChildren(icon(ic), label); } finally { b.disabled = false; } } }, icon(ic), label);
+  const link = h('input', { class: 'input', type: 'url', inputmode: 'url', placeholder: 'https://whatsapp.com/channel/…', 'aria-label': 'Enlace del canal', autocomplete: 'off' });
+  const channel = wa.channel
+    ? h('div', { class: 'src-row' }, h('span', { class: 'src-name' }, icon('radio'), wa.channel.name),
+        h('button', { type: 'button', class: 'btn ghost', onclick: async () => { try { await api('DELETE', '/api/whatsapp/channel'); redraw(); } catch (x) { msg.textContent = x.message; } } }, 'Quitar'))
+    : h('div', { class: 'src-row' }, link, saver('link', 'Seguir canal', async () => {
+        if (!link.value.trim()) { link.focus(); return false; }
+        const r = await api('PUT', '/api/whatsapp/channel', { link: link.value });
+        toast(`Canal «${r.name}»: ${r.read} ${plural(r.read, 'publicación leída', 'publicaciones leídas')}`); redraw();
+      }));
+  const sel = h('select', { class: 'input', 'aria-label': 'Grupo de avisos' }, new Option('Ninguno', ''), ...(groups || []).map(g => new Option(g.name, g.id)));
+  sel.value = wa.notices?.id || '';
+  const min = h('input', { class: 'input', type: 'number', min: 50, max: 5000, step: 10, value: wa.min_chars, 'aria-label': 'Largo mínimo' });
+  const brand = h('input', { class: 'input', maxlength: 40, value: wa.brand, 'aria-label': 'Firma de la imagen' });
+  const ai = wa.ai || {};
+  return h('section', { class: 'src-cfg' },
+    h('h3', {}, icon('sparkles'), 'Fuentes para «Generar encuesta»'),
+    h('div', { class: 'field' }, h('span', {}, 'Canal de WhatsApp'), channel),
+    h('div', { class: 'field' }, h('span', {}, 'Grupo de avisos ', h('small', {}, '(el bot guarda lo que se publique desde que está en el grupo)')),
+      h('div', { class: 'src-row' }, sel, saver('save', 'Guardar', async () => { await api('PUT', '/api/whatsapp/notices', { id: sel.value || null }); }))),
+    h('div', { class: 'src-two' },
+      h('label', { class: 'field' }, h('span', {}, 'Mínimo de caracteres'), min),
+      h('label', { class: 'field' }, h('span', {}, 'Firma de la imagen'), brand)),
+    h('div', { class: 'actions' }, saver('save', 'Guardar ajustes', async () => {
+      await api('PUT', '/api/whatsapp/settings', { min_chars: Number(min.value), brand: brand.value });
+    })),
+    msg,
+    h('ul', { class: 'ai-keys' },
+      h('li', { class: ai.gemini ? 'ok' : 'warn' }, icon(ai.gemini ? 'circle-check' : 'triangle-alert'), ai.gemini ? 'IA (Gemini) configurada' : 'Falta la clave de Gemini (GEMINI_API_KEY)'),
+      h('li', { class: ai.tavily ? 'ok' : '' }, icon(ai.tavily ? 'circle-check' : 'info'), ai.tavily ? 'Búsqueda en internet (Tavily) configurada' : 'Búsqueda en internet sin configurar (TAVILY_API_KEY, opcional)')));
+}
 
 /* ═════════ Ranking ═════════ */
 const R = { mode: 'month', month: null, year: null, cat: 'total' };

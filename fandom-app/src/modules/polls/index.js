@@ -3,6 +3,8 @@
 const db = require('../../core/db'), v = require('../../core/validate'), bot = require('../whatsapp/bot');
 const { normalizePhone, matchPhone, normalizeUsername, matchUsername } = require('../../core/phone');
 const { requireAuth } = require('../auth/service'), { ah } = require('../../core/http');
+const { sourceFor } = require('../generate'), card = require('./card');
+const TZ = process.env.RANKING_TZ || 'America/Guayaquil';
 
 const fail = (res, code, error) => res.status(code).json({ error });
 function parse(b) {
@@ -49,13 +51,38 @@ async function tally(x, poll, names = new Map()) {
   return { rows, summary: { voted, identified, members: who.size, unidentified, ignored, counts } };
 }
 
-const LIST = `SELECT p.id,p.question,p.options,p.correct_option,p.status,p.created_by,p.created_at,p.sent_at,p.closed_at,p.answer_sent_at,
+const LIST = `SELECT p.id,p.question,p.options,p.correct_option,p.status,p.created_by,p.created_at,p.sent_at,p.closed_at,p.answer_sent_at,p.results_sent_at,p.source,
   c.display_name creator_name,s.display_name sender_name,
   (SELECT count(*) FROM poll_votes pv WHERE pv.poll_id=p.id AND jsonb_array_length(pv.options)>0)::int votes_now,
   (SELECT count(DISTINCT pv.member_id) FROM poll_votes pv WHERE pv.poll_id=p.id AND pv.counted AND pv.member_id IS NOT NULL)::int points_given,
   (SELECT count(*) FROM poll_votes pv WHERE pv.poll_id=p.id AND pv.counted AND pv.member_id IS NULL AND NOT pv.ignored)::int unidentified
   FROM polls p JOIN admins c ON c.id=p.created_by LEFT JOIN admins s ON s.id=p.sent_by`;
 const getPoll = id => db.one(LIST + ' WHERE p.id=$1', [id]);
+
+// Respuesta correcta elegida al publicar: número de opción, 'none' (encuesta de opinión) o, si no se indica, la guardada.
+function pickCorrect(raw, poll) {
+  if (raw === undefined || raw === '') return Number.isInteger(poll.correct_option) ? poll.correct_option : null;
+  if (raw === 'none') return null;
+  const c = Number(raw);
+  return Number.isInteger(c) && c >= 0 && c < poll.options.length ? c : false;
+}
+// Votos por opción contados al recibir las respuestas (incluye cuentas descartadas: es el resultado de la votación).
+async function resultsImage(poll, correct) {
+  const counts = poll.options.map(() => 0);
+  for (const r of await db.all('SELECT options FROM poll_votes WHERE poll_id=$1 AND counted', [poll.id]))
+    for (const i of r.options || []) if (counts[i] !== undefined) counts[i]++;
+  const brand = (await db.one('SELECT brand FROM wa_config WHERE id=1'))?.brand;
+  const date = new Intl.DateTimeFormat('es', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: TZ }).format(new Date(poll.closed_at));
+  return { ...card.render({ question: poll.question, options: poll.options, correct_option: correct }, counts, { brand, date }), counts };
+}
+function caption(poll, counts, correct) {
+  const total = counts.reduce((a, b) => a + b, 0), pct = n => total ? Math.round(n * 100 / total) : 0;
+  const votes = `🗳️ ${total} ${total === 1 ? 'voto' : 'votos'}`;
+  if (correct !== null) return `📊 *Resultados*\n${poll.question}\n\n✅ Respuesta correcta: *${poll.options[correct]}*\n${votes}${total ? ` · ${pct(counts[correct])}% acertó` : ''}`;
+  if (!total) return `📊 *Resultados*\n${poll.question}\n\nEsta vez nadie votó 🥺`;
+  const max = Math.max(...counts), top = poll.options.filter((_, i) => counts[i] === max);
+  return `📊 *Resultados*\n${poll.question}\n\n💗 La comunidad eligió: *${top.join('* y *')}* (${pct(max)}%)\n${votes}`;
+}
 const sending = new Set(); // evita que dos administradoras envien la misma encuesta a la vez
 
 exports.register = ({ app }) => {
@@ -69,8 +96,10 @@ exports.register = ({ app }) => {
 
   app.post('/api/polls', requireAuth, ah(async (req, res) => {
     const p = parse(req.body); if (p.e.length) return fail(res, 400, p.e.join('. '));
-    const r = await db.one('INSERT INTO polls(question,options,correct_option,created_by) VALUES($1,$2,$3,$4) RETURNING id',
-      [p.question, JSON.stringify(p.options), p.correct, req.admin.id]);
+    const source = await sourceFor(req.body.source) ?? null;
+    const r = await db.one('INSERT INTO polls(question,options,correct_option,created_by,source) VALUES($1,$2,$3,$4,$5) RETURNING id',
+      [p.question, JSON.stringify(p.options), p.correct, req.admin.id, source && JSON.stringify(source)]);
+    if (source?.type === 'post') await db.run('UPDATE source_posts SET used=used+1 WHERE id=$1', [source.post_id]);
     res.status(201).json({ id: r.id });
   }));
 
@@ -78,7 +107,9 @@ exports.register = ({ app }) => {
     const id = v.id(req.params.id), poll = id && await getPoll(id); if (!poll) return fail(res, 404, 'No existe');
     if (poll.status !== 'draft') return fail(res, 409, 'La encuesta ya se envió: no se puede editar');
     const p = parse(req.body); if (p.e.length) return fail(res, 400, p.e.join('. '));
-    await db.run("UPDATE polls SET question=$1,options=$2,correct_option=$3 WHERE id=$4 AND status='draft'", [p.question, JSON.stringify(p.options), p.correct, id]);
+    const source = await sourceFor(req.body.source); // undefined: se conserva la fuente que tenía
+    await db.run(`UPDATE polls SET question=$1,options=$2,correct_option=$3${source === undefined ? '' : ',source=$5'} WHERE id=$4 AND status='draft'`,
+      [p.question, JSON.stringify(p.options), p.correct, id, ...(source === undefined ? [] : [source && JSON.stringify(source)])]);
     res.json({ ok: true });
   }));
 
@@ -133,17 +164,26 @@ exports.register = ({ app }) => {
     res.json(out.summary);
   }));
 
-  // «Publicar respuesta»: el bot responde a la encuesta en el grupo con la opción correcta. No da puntos.
-  app.post('/api/polls/:id/answer', requireAuth, ah(async (req, res) => {
+  // Imagen de resultados (vista previa en el panel). ?correct=N marca esa opción como correcta; ?correct=none, ninguna.
+  app.get('/api/polls/:id/results.png', requireAuth, ah(async (req, res) => {
     const id = v.id(req.params.id), poll = id && await getPoll(id); if (!poll) return fail(res, 404, 'No existe');
-    if (poll.status === 'draft') return fail(res, 409, 'Primero envía la encuesta al grupo');
-    const c = Number(req.body.correct_option);
-    if (!Number.isInteger(c) || c < 0 || c >= poll.options.length) return fail(res, 400, 'Elige la respuesta correcta');
-    const gid = (await db.one('SELECT group_jid FROM polls WHERE id=$1', [id])).group_jid;
-    const wa = (await db.one('SELECT wa_msg_id FROM polls WHERE id=$1', [id])).wa_msg_id;
-    try { await bot.sendText(gid, `✅ *Respuesta correcta*\n${poll.question}\n\n👉 ${poll.options[c]}`, wa); }
-    catch (e) { if (e.expose) throw e; console.error('Envio de respuesta:', e); return fail(res, 502, 'WhatsApp no aceptó el mensaje. Inténtalo otra vez en un momento.'); }
-    await db.run('UPDATE polls SET correct_option=$1,answer_sent_at=now() WHERE id=$2', [c, id]);
+    if (poll.status !== 'closed') return fail(res, 409, 'Primero pulsa «Recibir respuestas»');
+    const c = pickCorrect(req.query.correct, poll); if (c === false) return fail(res, 400, 'Respuesta correcta no válida');
+    const img = await resultsImage(poll, c);
+    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'no-store' }).send(img.png);
+  }));
+
+  // «Publicar resultados»: el bot envía la imagen al grupo, respondiendo a la encuesta. No cambia los puntos.
+  app.post('/api/polls/:id/results', requireAuth, ah(async (req, res) => {
+    const id = v.id(req.params.id), poll = id && await getPoll(id); if (!poll) return fail(res, 404, 'No existe');
+    if (poll.status !== 'closed') return fail(res, 409, 'Primero pulsa «Recibir respuestas»');
+    const c = pickCorrect(req.body.correct_option === null ? 'none' : req.body.correct_option, poll);
+    if (c === false) return fail(res, 400, 'Respuesta correcta no válida');
+    const ref = await db.one('SELECT group_jid,wa_msg_id FROM polls WHERE id=$1', [id]);
+    const img = await resultsImage(poll, c);
+    try { await bot.sendImage(ref.group_jid, img, caption(poll, img.counts, c), ref.wa_msg_id); }
+    catch (e) { if (e.expose) throw e; console.error('Envio de resultados:', e); return fail(res, 502, 'WhatsApp no aceptó la imagen. Inténtalo otra vez en un momento.'); }
+    await db.run('UPDATE polls SET correct_option=$1,results_sent_at=now(),answer_sent_at=CASE WHEN $1::int IS NULL THEN answer_sent_at ELSE now() END WHERE id=$2', [c, id]);
     res.json({ ok: true });
   }));
 

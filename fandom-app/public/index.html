@@ -151,9 +151,10 @@
 <!-- Encuesta -->
 <dialog id="poll-dlg" aria-labelledby="poll-title"><form class="dlg wide" id="poll-form" novalidate>
   <header class="dlg-h"><span class="tile-ic"><svg class="ic"><use href="/icons.svg#i-chart-bar"/></svg></span><h2 id="poll-title"></h2></header>
+  <section id="poll-src" class="gen-src" aria-label="De dónde salió esta encuesta" hidden></section>
   <label class="field"><span>Pregunta</span><textarea class="input" id="poll-q" rows="2" maxlength="255" required></textarea></label>
   <fieldset class="field opts-field"><legend>Opciones <small>(de 2 a 12)</small></legend>
-    <p class="hint">Marca con <svg class="ic"><use href="/icons.svg#i-check"/></svg> la respuesta correcta si luego quieres que el bot la publique. Es opcional y no da puntos extra.</p>
+    <p class="hint">Marca con <svg class="ic"><use href="/icons.svg#i-check"/></svg> la respuesta correcta si la encuesta es de datos. Si es de opinión, no marques ninguna. No da puntos extra.</p>
     <div id="poll-opts" class="opt-list"></div>
     <button type="button" class="btn ghost add" id="poll-add"><svg class="ic"><use href="/icons.svg#i-plus"/></svg>Agregar opción</button>
   </fieldset>
@@ -161,13 +162,37 @@
   <footer class="dlg-f"><button type="button" class="btn" data-close>Cancelar</button><button type="submit" class="btn" value="draft">Guardar borrador</button><button type="submit" class="btn primary" value="send"><svg class="ic"><use href="/icons.svg#i-send"/></svg>Guardar y enviar</button></footer>
 </form></dialog>
 
-<dialog id="answer-dlg" aria-labelledby="answer-title"><form class="dlg" id="answer-form" novalidate>
-  <header class="dlg-h"><span class="tile-ic"><svg class="ic"><use href="/icons.svg#i-check"/></svg></span><h2 id="answer-title">Publicar respuesta</h2></header>
-  <p class="txt" id="answer-q"></p>
-  <fieldset class="field"><legend>¿Cuál es la respuesta correcta?</legend><div class="checks answers" id="answer-opts"></div></fieldset>
-  <p class="txt">El bot responderá a la encuesta en el grupo con esta opción. No cambia los puntos.</p>
+<dialog id="results-dlg" aria-labelledby="results-title"><form class="dlg results-dlg" id="results-form" novalidate>
+  <header class="dlg-h"><span class="tile-ic"><svg class="ic"><use href="/icons.svg#i-image"/></svg></span><h2 id="results-title">Publicar resultados</h2></header>
+  <div class="results-body">
+    <figure class="results-fig" id="results-fig"></figure>
+    <div class="results-side">
+      <p class="txt" id="results-q"></p>
+      <fieldset class="field"><legend>¿Cuál era la respuesta correcta?</legend><div class="pick-list" id="results-opts"></div></fieldset>
+      <p class="txt small">El bot envía esta imagen al grupo, respondiendo a la encuesta. Los puntos no cambian.</p>
+    </div>
+  </div>
   <p class="form-err" role="alert"></p>
-  <footer class="dlg-f"><button type="button" class="btn" data-close>Cancelar</button><button type="submit" class="btn primary">Publicar en el grupo</button></footer>
+  <footer class="dlg-f"><button type="button" class="btn" data-close>Cancelar</button><button type="submit" class="btn primary"><svg class="ic"><use href="/icons.svg#i-send"/></svg>Publicar en el grupo</button></footer>
+</form></dialog>
+
+<dialog id="gen-dlg" aria-labelledby="gen-title"><form class="dlg wide" id="gen-form" novalidate>
+  <header class="dlg-h"><span class="tile-ic"><svg class="ic"><use href="/icons.svg#i-sparkles"/></svg></span><h2 id="gen-title">Generar encuesta</h2></header>
+  <fieldset class="field"><legend>Tipo de encuesta</legend>
+    <div class="gen-kinds">
+      <label class="gen-kind"><input type="radio" name="kind" value="fact" checked>
+        <span class="gk-ic"><svg class="ic"><use href="/icons.svg#i-megaphone"/></svg></span>
+        <span><strong>Dato</strong><small>Sale del canal o del grupo de avisos. Tiene respuesta correcta.</small></span></label>
+      <label class="gen-kind"><input type="radio" name="kind" value="opinion">
+        <span class="gk-ic"><svg class="ic"><use href="/icons.svg#i-heart"/></svg></span>
+        <span><strong>Opinión</strong><small>Sale de lo que comenta el fandom en internet. Sin respuesta correcta.</small></span></label>
+    </div>
+  </fieldset>
+  <div id="gen-posts-field" class="field"><span>Publicación de la que sale la pregunta</span><div class="pick-list posts" id="gen-posts"></div></div>
+  <label class="field"><span>Tema <small>(opcional)</small></span><input class="input" id="gen-topic" maxlength="60" autocomplete="off"></label>
+  <p class="txt small" id="gen-note"></p>
+  <p class="form-err" role="alert"></p>
+  <footer class="dlg-f"><button type="button" class="btn" data-close>Cancelar</button><button type="submit" class="btn primary" id="gen-go"><svg class="ic"><use href="/icons.svg#i-sparkles"/></svg>Generar</button></footer>
 </form></dialog>
 
 <dialog id="unid-dlg" aria-labelledby="unid-title"><div class="dlg wide">

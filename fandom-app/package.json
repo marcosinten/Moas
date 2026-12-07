@@ -1,3 +1,1 @@
-{ "name":"fandom-app","version":"0.3.0","private":true,"engines":{"node":">=20"},
-  "scripts":{"start":"node src/server.js","create-admin":"node scripts/create-admin.js","seed-demo":"node scripts/seed-demo.js"},
-  "dependencies":{"baileys":"^7.1.0","express":"^4.21.0","pg":"^8.13.0","qrcode":"^1.5.4"} }
+{"name":"fandom-app","version":"0.4.0","private":true,"engines":{"node":">=22"},"scripts":{"start":"node src/server.js","create-admin":"node scripts/create-admin.js","seed-demo":"node scripts/seed-demo.js"},"dependencies":{"@google/genai":"^3.7.0","@resvg/resvg-js":"^2.6.2","@twemoji/parser":"^15.1.1","@twemoji/svg":"^15.0.0","baileys":"^7.1.0","express":"^4.21.0","jpeg-js":"^0.4.4","opentype.js":"^2.0.0","pg":"^8.13.0","qrcode":"^1.5.4"}}

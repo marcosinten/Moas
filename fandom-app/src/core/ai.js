@@ -14,7 +14,19 @@ function gemini() {
 }
 
 // Pide a Gemini una respuesta JSON que cumpla "schema". Si el modelo principal está saturado o sin cupo, prueba el de respaldo.
-async function askJSON({ system, prompt, schema }) {
+// Si los dos modelos están saturados (error pasajero de Google), espera unos segundos y prueba una vez más.
+const RETRY_MS = Number(process.env.GEMINI_RETRY_MS) || 6000;
+const busy = e => [500, 503, 504].includes(e?.status);
+async function askJSON(req) {
+  try { return await askOnce(req); }
+  catch (e) {
+    if (!busy(e.cause)) throw e;
+    console.warn(`[ia] Gemini saturado: reintento en ${RETRY_MS / 1000} s`);
+    await new Promise(r => setTimeout(r, RETRY_MS));
+    return askOnce(req);
+  }
+}
+async function askOnce({ system, prompt, schema }) {
   const models = MODELS();
   for (let k = 0; k < models.length; k++) {
     try {
@@ -27,10 +39,10 @@ async function askJSON({ system, prompt, schema }) {
       if (e.expose) throw e;
       const s = e.status;
       console.warn(`[ia] Gemini (${models[k]}):`, s || '-', e.message?.slice(0, 200));
-      if (k < models.length - 1 && [404, 429, 500, 503].includes(s)) continue;
+      if (k < models.length - 1 && [404, 429, 500, 503, 504].includes(s)) continue;
       if (s === 429) throw err(429, 'Se acabó por ahora el cupo gratuito de Gemini. Prueba en un rato o mañana.');
       if (s === 400 && /api key/i.test(e.message || '') || s === 401 || s === 403) throw err(502, 'La clave de Gemini no es válida. Revisa GEMINI_API_KEY en Render.');
-      throw err(502, 'Gemini no respondió. Prueba otra vez en un momento.');
+      throw Object.assign(err(502, 'Gemini está saturado o no respondió. Prueba otra vez en un momento.'), { cause: e });
     }
   }
 }

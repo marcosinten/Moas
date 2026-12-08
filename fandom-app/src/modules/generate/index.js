@@ -117,7 +117,10 @@ async function generateOpinion(c, topic) {
   const prompt = `Crea UNA encuesta de OPINIÓN (sin respuesta correcta) para que la comunidad vote. Tema: ${theme[0]}.
 Ejemplos del estilo: «Si TXT fueran animales, ¿cuál sería Yeonjun?», «¿Qué color representa más a Love Language?».
 Reglas:
-- La pregunta debe ser concreta (sobre un integrante, una canción, una era o el grupo), máximo 160 caracteres.
+- La pregunta TIENE que tratar del tema «${theme[0]}»; no la cambies a otro tema aunque los resultados hablen de otra cosa.
+- Si el tema es una categoría (animales, colores, comidas, estaciones, flores…), usa el formato «Si [integrante] fuera un/una …, ¿cuál sería?» o «¿Qué … representa más a [canción]?».
+- La pregunta debe ser concreta (sobre un integrante, una canción, una era o el grupo), máximo 160 caracteres, sin saludos.
+- Nada de opciones de relleno como «Otra», «Ninguna» o «Todas».
 - Las opciones deben salir de lo que más mencionan las fans en los resultados de búsqueda. Entre 3 y 6 opciones, de máximo 40 caracteres, con un emoji al final si encaja.
 - En "sources" pon los números de los resultados que usaste.
 ${avoid(await previous())}
